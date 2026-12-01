@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { enviarLembrete, RemetenteLog, RemetenteSes } from './lembrete';
+import { HEADER_CORRELACAO } from './sinais';
 
 const token = process.env.SERVICE_TOKEN;
 if (!token) throw new Error('SERVICE_TOKEN obrigatorio');
@@ -24,7 +25,10 @@ createServer(async (requisicao, resposta) => {
       corpo += parte;
       if (corpo.length > 16384) throw new Error('evento grande demais');
     }
-    await enviarLembrete(JSON.parse(corpo), remetente);
+    const recebida = requisicao.headers[HEADER_CORRELACAO];
+    const correlacao = typeof recebida === 'string' && recebida.trim() ? recebida.trim() : randomUUID();
+    resposta.setHeader(HEADER_CORRELACAO, correlacao);
+    await enviarLembrete(JSON.parse(corpo), remetente, correlacao);
     resposta.writeHead(204).end();
   } catch {
     resposta.writeHead(400).end('evento invalido');
