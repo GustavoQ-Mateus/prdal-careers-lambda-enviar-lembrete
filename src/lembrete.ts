@@ -1,4 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
+import { criarEmissor, type Emissor } from './sinais';
+
+const NO_LEMBRETE = 'lembrete:envio';
+const emissorPadrao = criarEmissor();
 
 export interface EventoLembrete {
   acaoId: string;
@@ -42,9 +47,23 @@ export function validarEvento(valor: unknown): EventoLembrete {
   return evento as unknown as EventoLembrete;
 }
 
-export async function enviarLembrete(entrada: unknown, remetente: Remetente): Promise<void> {
-  const evento = validarEvento(entrada);
-  await remetente.enviar(evento.email, `Lembrete: ${evento.titulo}`, `Acao: ${evento.titulo}\nOportunidade: ${evento.oportunidade}\nData: ${evento.data}`);
+export async function enviarLembrete(
+  entrada: unknown,
+  remetente: Remetente,
+  correlacao: string = randomUUID(),
+  emissor: Emissor = emissorPadrao,
+): Promise<void> {
+  const inicio = Date.now();
+  emissor.emitir({ origem: 'lembrete', destino: NO_LEMBRETE, tipo: 'interno', status: 'ok' }, correlacao);
+  let status: 'ok' | 'erro' = 'erro';
+  try {
+    const evento = validarEvento(entrada);
+    await remetente.enviar(evento.email, `Lembrete: ${evento.titulo}`, `Acao: ${evento.titulo}\nOportunidade: ${evento.oportunidade}\nData: ${evento.data}`);
+    status = 'ok';
+  } finally {
+    emissor.emitir({ origem: NO_LEMBRETE, destino: 'lembrete', tipo: 'interno', status, duracaoMs: Date.now() - inicio }, correlacao);
+    await emissor.descarregar();
+  }
 }
 
 export async function handler(evento: unknown): Promise<void> {
